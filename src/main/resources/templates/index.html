@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/header :: headAssets('Trang chủ - GraphQL AJAX')}"></head>
+<body>
+<div class="page-wrap">
+    <div th:replace="~{fragments/header :: navbar('home')}"></div>
+
+    <!-- PHẦN 1: SẢN PHẨM CÓ GIÁ TỪ THẤP ĐẾN CAO -->
+    <div class="mb-4">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <h2 class="h6 mb-0 fw-semibold">1. Tất cả Product sắp xếp theo giá từ thấp đến cao</h2>
+            <button type="button" id="reloadSortedBtn" class="btn btn-outline-secondary btn-sm">Tải lại</button>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-bordered table-hover align-middle mb-0">
+                <thead>
+                <tr>
+                    <th class="text-center" style="width: 60px;">ID</th>
+                    <th class="text-center" style="width: 80px;">Ảnh</th>
+                    <th>Tên sản phẩm</th>
+                    <th>Danh mục</th>
+                    <th class="text-end">Đơn giá</th>
+                    <th class="text-center">Giảm giá</th>
+                    <th class="text-center">SL</th>
+                    <th class="text-center">Trạng thái</th>
+                </tr>
+                </thead>
+                <tbody id="sortedProductsBody">
+                <tr><td colspan="8" class="text-center text-muted py-3">Đang tải dữ liệu...</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- PHẦN 2: LẤY TẤT CẢ PRODUCT CỦA 01 CATEGORY -->
+    <div>
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+            <h2 class="h6 mb-0 fw-semibold">2. Danh sách Product theo Category</h2>
+            <div class="d-flex align-items-center gap-2">
+                <label for="homeCategorySelect" class="small mb-0">Chọn Category:</label>
+                <select id="homeCategorySelect" class="form-select form-select-sm" style="width: 240px;">
+                    <option value="">-- Chọn Category --</option>
+                </select>
+            </div>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-bordered table-hover align-middle mb-0">
+                <thead>
+                <tr>
+                    <th class="text-center" style="width: 60px;">ID</th>
+                    <th class="text-center" style="width: 80px;">Ảnh</th>
+                    <th>Tên sản phẩm</th>
+                    <th>Mô tả</th>
+                    <th class="text-end">Đơn giá</th>
+                    <th class="text-center">Giảm giá</th>
+                    <th class="text-center">SL</th>
+                </tr>
+                </thead>
+                <tbody id="categoryProductsBody">
+                <tr><td colspan="7" class="text-center text-muted py-3">Vui lòng chọn Category.</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script>
+    function loadProductsSortedByPrice() {
+        const query = `
+            query {
+                productsSortedByPriceAsc {
+                    productId
+                    productName
+                    images
+                    unitPrice
+                    discount
+                    quantity
+                    status
+                    category {
+                        categoryId
+                        categoryName
+                    }
+                }
+            }
+        `;
+        callGraphQL(query).then(function (data) {
+            const list = data.productsSortedByPriceAsc || [];
+            const $tbody = $("#sortedProductsBody").empty();
+            if (list.length === 0) {
+                $("<tr>").append($("<td>").attr("colspan", 8).addClass("text-center text-muted py-3").text("Chưa có sản phẩm nào.")).appendTo($tbody);
+                return;
+            }
+            list.forEach(function (item) {
+                const $tr = $("<tr>");
+                $("<td>").addClass("text-center").text(item.productId).appendTo($tr);
+                buildThumbCell(item.images, item.productName).appendTo($tr);
+                $("<td>").text(item.productName).appendTo($tr);
+                $("<td>").text(item.category ? item.category.categoryName : "-").appendTo($tr);
+                $("<td>").addClass("text-end").text(formatPrice(item.unitPrice)).appendTo($tr);
+                $("<td>").addClass("text-center").text((item.discount || 0) + "%").appendTo($tr);
+                $("<td>").addClass("text-center").text(item.quantity).appendTo($tr);
+                $("<td>").addClass("text-center").text(item.status === 1 ? "Đang bán" : "Ngừng bán").appendTo($tr);
+                $tr.appendTo($tbody);
+            });
+        }).fail(function (err) {
+            showMessage(err, false);
+        });
+    }
+
+    function loadHomeCategories() {
+        const query = `
+            query {
+                categories {
+                    categoryId
+                    categoryName
+                }
+            }
+        `;
+        callGraphQL(query).then(function (data) {
+            const list = data.categories || [];
+            const $select = $("#homeCategorySelect").empty();
+            $("<option>").val("").text("-- Chọn Category --").appendTo($select);
+            list.forEach(function (c) {
+                $("<option>").val(c.categoryId).text(c.categoryName).appendTo($select);
+            });
+            if (list.length > 0) {
+                $select.val(list[0].categoryId);
+                loadProductsByCategory(list[0].categoryId);
+            }
+        }).fail(function (err) {
+            showMessage(err, false);
+        });
+    }
+
+    function loadProductsByCategory(categoryId) {
+        const $tbody = $("#categoryProductsBody").empty();
+        if (!categoryId) {
+            $("<tr>").append($("<td>").attr("colspan", 7).addClass("text-center text-muted py-3").text("Vui lòng chọn Category.")).appendTo($tbody);
+            return;
+        }
+        const query = `
+            query ($categoryId: ID!) {
+                productsByCategory(categoryId: $categoryId) {
+                    productId
+                    productName
+                    images
+                    description
+                    unitPrice
+                    discount
+                    quantity
+                }
+            }
+        `;
+        callGraphQL(query, { categoryId: categoryId }).then(function (data) {
+            const list = data.productsByCategory || [];
+            if (list.length === 0) {
+                $("<tr>").append($("<td>").attr("colspan", 7).addClass("text-center text-muted py-3").text("Category này chưa có sản phẩm.")).appendTo($tbody);
+                return;
+            }
+            list.forEach(function (item) {
+                const $tr = $("<tr>");
+                $("<td>").addClass("text-center").text(item.productId).appendTo($tr);
+                buildThumbCell(item.images, item.productName).appendTo($tr);
+                $("<td>").text(item.productName).appendTo($tr);
+                $("<td>").text(item.description || "").appendTo($tr);
+                $("<td>").addClass("text-end").text(formatPrice(item.unitPrice)).appendTo($tr);
+                $("<td>").addClass("text-center").text((item.discount || 0) + "%").appendTo($tr);
+                $("<td>").addClass("text-center").text(item.quantity).appendTo($tr);
+                $tr.appendTo($tbody);
+            });
+        }).fail(function (err) {
+            showMessage(err, false);
+        });
+    }
+
+    $(document).ready(function () {
+        loadProductsSortedByPrice();
+        loadHomeCategories();
+        $("#reloadSortedBtn").on("click", loadProductsSortedByPrice);
+        $("#homeCategorySelect").on("change", function () {
+            loadProductsByCategory($(this).val());
+        });
+    });
+</script>
+</body>
+</html>
